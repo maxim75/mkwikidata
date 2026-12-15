@@ -190,6 +190,51 @@ response is available as `error.response`.
   mkwikidata, as the
   [Wikimedia User-Agent policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy)
   asks. If you run many queries, set your own with a way to contact you.
+- `session`: a `requests.Session` to send the query with (see below).
+
+## Sessions: faster queries and retries
+
+By default each query opens a new connection. To run many queries, pass a
+`requests.Session`: it keeps the connection open between queries, which saves
+the connection setup each time (about a quarter of the time per query to
+Wikidata in a quick test).
+
+```python
+import requests
+
+with requests.Session() as session:
+    for qid in ["Q8486", "Q44"]:
+        result = mkwikidata.run_query(
+            "SELECT ?label WHERE { wd:$id rdfs:label ?label. FILTER(lang(?label) = \"en\") }",
+            params={"id": qid},
+            session=session,
+        )
+        print(result["results"]["bindings"][0]["label"]["value"])
+# coffee
+# beer
+```
+
+A session also lets you use everything `requests` supports, such as proxies,
+cookies, authentication for services that need a login, or retrying when
+Wikidata answers "429 Too Many Requests" or has a temporary error. Retries wait
+longer each time, and as long as the service's `Retry-After` header asks:
+
+```python
+from requests.adapters import HTTPAdapter
+from urllib3.util import Retry
+
+session = requests.Session()
+session.mount("https://", HTTPAdapter(max_retries=Retry(
+    total=5,
+    backoff_factor=1,
+    status_forcelist=[429, 500, 502, 503, 504],
+    allowed_methods=["POST"],  # mkwikidata sends queries as POST requests
+)))
+result = mkwikidata.run_query(query, session=session)
+```
+
+The session stays yours: mkwikidata doesn't close it. If you set a
+`User-Agent` on the session, mkwikidata sends it, unless you pass `user_agent`.
 
 ## Development
 

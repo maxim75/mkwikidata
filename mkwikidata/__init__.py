@@ -103,7 +103,8 @@ def run_query(
     service_url: str | None = None,
     *,
     timeout: float = 60,
-    user_agent: str = DEFAULT_USER_AGENT,
+    user_agent: str | None = None,
+    session: requests.Session | None = None,
 ) -> dict[str, Any]:
     """Run a SPARQL query and return the parsed JSON response.
 
@@ -113,17 +114,24 @@ def run_query(
     A literal ``$`` must then be written as ``$$``. Without ``params`` the query
     is sent unchanged.
 
+    Pass a ``requests.Session`` as ``session`` to reuse connections across
+    queries, or to add retries, cookies, authentication or proxies; the caller
+    keeps ownership of it. The ``User-Agent`` header is ``user_agent`` if given,
+    else the session's own ``User-Agent`` if it has one set, else
+    :data:`DEFAULT_USER_AGENT`.
+
     Raises :class:`QueryError` (a ``requests.HTTPError``) if the service rejects
     the query or doesn't return JSON (for example, a login page), and
     ``KeyError`` if a placeholder has no value in ``params``.
     """
     execute_query = query if params is None else _substitute(query, params)
-    response = requests.post(
+    post = session.post if session is not None else requests.post
+    response = post(
         service_url or DEFAULT_SERVICE_URL,
         data={"query": execute_query, "format": "json"},
         headers={
             "Accept": "application/sparql-results+json",
-            "User-Agent": user_agent,
+            "User-Agent": _user_agent(user_agent, session),
         },
         timeout=timeout,
     )
@@ -138,6 +146,16 @@ def run_query(
             f"Expected JSON results but got {content_type} from {response.url}{hint}",
             response=response,
         ) from None
+
+
+def _user_agent(user_agent: str | None, session: requests.Session | None) -> str:
+    if user_agent is not None:
+        return user_agent
+    if session is not None:
+        session_user_agent = session.headers.get("User-Agent")
+        if session_user_agent and session_user_agent != requests.utils.default_user_agent():
+            return session_user_agent
+    return DEFAULT_USER_AGENT
 
 
 def _substitute(query: str, params: Mapping[str, Any]) -> str:
@@ -196,14 +214,19 @@ def run_query_for_dataframe(
     service_url: str | None = None,
     *,
     timeout: float = 60,
-    user_agent: str = DEFAULT_USER_AGENT,
+    user_agent: str | None = None,
+    session: requests.Session | None = None,
 ) -> tuple[list[list[Any]], list[str]]:
-    """Run a query and return (rows, columns) for a pandas or polars DataFrame."""
+    """Run a query and return (rows, columns) for a pandas or polars DataFrame.
+
+    The arguments are the same as for :func:`run_query`.
+    """
     query_result = run_query(
         query,
         params=params,
         service_url=service_url,
         timeout=timeout,
         user_agent=user_agent,
+        session=session,
     )
     return convert_response_for_data_frame(query_result)

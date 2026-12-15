@@ -291,6 +291,74 @@ class TestDataFrame(unittest.TestCase):
         self.assertEqual(kwargs["headers"]["User-Agent"], "my-bot/1.0")
 
 
+class TestSession(unittest.TestCase):
+
+    def setUp(self):
+        self.session = requests.Session()
+        patcher = mock.patch.object(self.session, "post",
+                                    return_value=json_response(SELECT_RESULT))
+        self.session_post = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.session.close)
+
+    def user_agent_sent(self):
+        return self.session_post.call_args.kwargs["headers"]["User-Agent"]
+
+    @mock.patch("mkwikidata.requests.post")
+    def test_query_goes_through_session(self, post):
+        result = mkwikidata.run_query("SELECT * WHERE { wd:$id ?p ?o }", params={"id": "Q8486"},
+                                      session=self.session, timeout=5)
+
+        self.assertEqual(result, SELECT_RESULT)
+        post.assert_not_called()
+        self.session_post.assert_called_once_with(
+            mkwikidata.DEFAULT_SERVICE_URL,
+            data={"query": "SELECT * WHERE { wd:Q8486 ?p ?o }", "format": "json"},
+            headers={
+                "Accept": "application/sparql-results+json",
+                "User-Agent": mkwikidata.DEFAULT_USER_AGENT,
+            },
+            timeout=5,
+        )
+
+    def test_session_is_reused_and_left_open(self):
+        with mock.patch.object(self.session, "close") as close:
+            for _ in range(3):
+                mkwikidata.run_query("ASK {}", session=self.session)
+        self.assertEqual(self.session_post.call_count, 3)
+        close.assert_not_called()
+
+    def test_session_without_own_user_agent_gets_default(self):
+        # a new Session has requests' generic "python-requests/x.y" User-Agent
+        mkwikidata.run_query("ASK {}", session=self.session)
+        self.assertEqual(self.user_agent_sent(), mkwikidata.DEFAULT_USER_AGENT)
+
+    def test_session_user_agent_is_kept(self):
+        self.session.headers["User-Agent"] = "my-bot/1.0 (me@example.org)"
+        mkwikidata.run_query("ASK {}", session=self.session)
+        self.assertEqual(self.user_agent_sent(), "my-bot/1.0 (me@example.org)")
+
+    def test_user_agent_argument_wins_over_session(self):
+        self.session.headers["User-Agent"] = "my-bot/1.0 (me@example.org)"
+        mkwikidata.run_query("ASK {}", session=self.session, user_agent="other/2.0")
+        self.assertEqual(self.user_agent_sent(), "other/2.0")
+
+    def test_run_query_for_dataframe_uses_session(self):
+        rows, columns = mkwikidata.run_query_for_dataframe("SELECT * {}", session=self.session)
+        self.assertEqual(columns, ["item", "label"])
+        self.session_post.assert_called_once()
+
+
+@mock.patch("mkwikidata.requests.post")
+class TestDefaultUserAgent(unittest.TestCase):
+
+    def test_changing_default_user_agent_takes_effect(self, post):
+        post.return_value = json_response(SELECT_RESULT)
+        with mock.patch.object(mkwikidata, "DEFAULT_USER_AGENT", "my-app/3.0"):
+            mkwikidata.run_query("ASK {}")
+        self.assertEqual(post.call_args.kwargs["headers"]["User-Agent"], "my-app/3.0")
+
+
 @unittest.skipUnless(LIVE_TESTS, "set MKWIKIDATA_LIVE_TESTS=1 to run tests against live services")
 class TestLiveWikidata(unittest.TestCase):
 
@@ -329,6 +397,21 @@ class TestLiveWikidata(unittest.TestCase):
         self.assertEqual(
             mkwikidata.run_query_for_dataframe("ASK { wd:Q44 wdt:P279 ?x }"),  # beer
             ([[True]], ["boolean"]))
+
+    def test_session_with_retries(self):
+        from requests.adapters import HTTPAdapter
+        from urllib3.util import Retry
+
+        with requests.Session() as session:
+            session.mount("https://", HTTPAdapter(max_retries=Retry(
+                total=3, backoff_factor=1, status_forcelist=[429, 500, 502, 503, 504],
+                allowed_methods=["POST"])))
+            for qid, character in [("Q8486", "☕"), ("Q8486", "☕")]:
+                result = mkwikidata.run_query(
+                    "SELECT ?c WHERE { wd:$id wdt:P487 ?c }", params={"id": qid},
+                    session=session)
+                self.assertIn(character, [row["c"]["value"]
+                                          for row in result["results"]["bindings"]])
 
     def test_invalid_query_raises_query_error(self):
         for service_url in (mkwikidata.WIKIDATA_SERVICE_URL, OLD_WIKIDATA_SERVICE_URL):
