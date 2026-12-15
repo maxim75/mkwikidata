@@ -7,7 +7,7 @@ from typing import Any
 
 import requests
 
-__version__ = "0.17"
+__version__ = "0.18"
 
 # Wikidata Query Service v2 (QLever backend). Wikidata is moving to these
 # endpoints; the v1 endpoints (https://query.wikidata.org/sparql and
