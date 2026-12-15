@@ -34,18 +34,18 @@ class TestStringMethods(unittest.TestCase):
 
     def test_run_query(self):
 
-        # get unicode character for beer
+        # get the Unicode character for coffee
         query = """
-            SELECT ?unicode_charater
-            WHERE 
+            SELECT ?unicode_character
+            WHERE
             {
-                wd:$id wdt:P487 ?unicode_charater.
+                wd:$id wdt:P487 ?unicode_character.
             }
         """
-        result = mkwikidata.run_query(query, params={"id": "Q44"})
-        values = [row["unicode_charater"]["value"]
+        result = mkwikidata.run_query(query, params={"id": "Q8486"})
+        values = [row["unicode_character"]["value"]
                   for row in result["results"]["bindings"]]
-        self.assertIn("🍺", values)
+        self.assertIn("☕", values)
 
     def test_invalid_inputs_return_none(self):
         self.assertIsNone(mkwikidata.get_coordinates_from_wd_point("foo"))
