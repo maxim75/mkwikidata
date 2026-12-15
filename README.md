@@ -127,68 +127,6 @@ result["results"]["bindings"][0]["label"]["value"]
 # 'Beer'
 ```
 
-## Wikimedia Commons
-
-Files on [Wikimedia Commons](https://commons.wikimedia.org/) have structured
-data, such as what the file depicts, when it was taken and where the camera was.
-Each file has a media id: `M` followed by the file's page id, which is shown
-under "Page information" on the file page.
-
-This example uses the photo
-[2018-07-03 Zakopane from air 05.jpg](https://commons.wikimedia.org/wiki/File:2018-07-03_Zakopane_from_air_05.jpg),
-whose media id is `M88145782`. It queries
-[QLever's Wikimedia Commons service](https://qlever.dev/wikimedia-commons), which
-needs no login but doesn't predefine prefixes, so the query declares them:
-
-```python
-commons_query = """
-PREFIX sdc: <https://commons.wikimedia.org/entity/>
-PREFIX wdt: <http://www.wikidata.org/prop/direct/>
-SELECT ?depicts ?date ?camera_location
-WHERE
-{
-    sdc:$media_id wdt:P180 ?depicts;          # depicts
-                  wdt:P571 ?date;             # inception (date taken)
-                  wdt:P1259 ?camera_location. # coordinates of the point of view
-}
-"""
-result = mkwikidata.run_query(
-    commons_query,
-    params={"media_id": "M88145782"},
-    service_url="https://qlever.dev/api/wikimedia-commons",
-)
-photo = result["results"]["bindings"][0]
-
-mkwikidata.get_id_from_url(photo["depicts"]["value"])
-# 'Q144786'
-photo["date"]["value"]
-# '2018-07-03T00:00:00Z'
-mkwikidata.get_coordinates_from_wd_point(photo["camera_location"]["value"])
-# (49.293889, 19.960833)
-```
-
-What the photo depicts is a Wikidata item, so its name comes from Wikidata:
-
-```python
-label_query = """
-SELECT ?label
-WHERE
-{
-    wd:$id rdfs:label ?label.
-    FILTER(lang(?label) = "en")
-}
-"""
-result = mkwikidata.run_query(label_query, params={"id": "Q144786"})
-result["results"]["bindings"][0]["label"]["value"]
-# 'Zakopane'
-```
-
-The official
-[Wikimedia Commons Query Service](https://commons-query.wikimedia.org/)
-(`https://commons-query.wikimedia.org/sparql`) requires logging in with a
-Wikimedia account, so `run_query` can't use it directly: without a login it
-raises `QueryError` saying it got a login page instead of results.
-
 ## Errors and options
 
 If the service rejects a query, `run_query` raises `mkwikidata.QueryError` (a
