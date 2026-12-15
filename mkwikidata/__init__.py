@@ -18,7 +18,7 @@ DEFAULT_USER_AGENT = (
     f"requests/{requests.__version__}"
 )
 
-_POINT_RE = re.compile(r"Point\((-?[\d.]+) (-?[\d.]+)\)")
+_POINT_RE = re.compile(r"Point\((-?[\d.]+) (-?[\d.]+)\)", re.IGNORECASE)
 _ENTITY_URL_RE = re.compile(r"https?://.*/entity/([A-Z]\d+)")
 _SERVER_EXCEPTION_RE = re.compile(r"^[\w.$]+(?:Exception|Error): (.+)$", re.MULTILINE)
 _LITERAL_ESCAPES = str.maketrans(
@@ -27,7 +27,10 @@ _LITERAL_ESCAPES = str.maketrans(
 
 
 class QueryError(requests.HTTPError):
-    """The SPARQL service rejected the query; the message includes the service's reason."""
+    """The SPARQL service rejected the query or didn't return JSON results.
+
+    The message includes the service's reason.
+    """
 
 
 def literal(value: str, lang: str | None = None) -> str:
@@ -43,7 +46,10 @@ def literal(value: str, lang: str | None = None) -> str:
 
 
 def get_coordinates_from_wd_point(point_str: str) -> tuple[float, float] | None:
-    """Return (latitude, longitude) from a WKT string such as "Point(151.02 -34.01)"."""
+    """Return (latitude, longitude) from a WKT string such as "Point(151.02 -34.01)".
+
+    The "Point" keyword is matched in any case, so "POINT(151.02 -34.01)" works too.
+    """
     match = _POINT_RE.match(point_str)
     if match is None:
         return None
@@ -81,7 +87,7 @@ def run_query(
     ``params`` as raw text, so string values need quotes in the query
     (``"$name"@en``) or :func:`literal` (``params={"name": literal("London", "en")}``).
     Raises :class:`QueryError` (a ``requests.HTTPError``) if the service rejects
-    the query.
+    the query or doesn't return JSON (for example, a login page).
     """
     execute_query = Template(query).substitute(params or {})
     response = requests.post(
@@ -95,7 +101,15 @@ def run_query(
     )
     if not response.ok:
         raise _query_error(response)
-    return response.json()
+    try:
+        return response.json()
+    except requests.JSONDecodeError:
+        content_type = response.headers.get("Content-Type", "unknown content type")
+        hint = " after a redirect; the service may require a login" if response.history else ""
+        raise QueryError(
+            f"Expected JSON results but got {content_type} from {response.url}{hint}",
+            response=response,
+        ) from None
 
 
 def _query_error(response: requests.Response) -> QueryError:
