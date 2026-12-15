@@ -60,11 +60,13 @@ params = {"cityName": mkwikidata.literal("London", "en")}  # "London"@en
 result = mkwikidata.run_query(query, params=params)
 ```
 
-## pandas DataFrame
+## pandas and polars DataFrames
 
-`run_query_for_dataframe` returns the rows and column names, ready for
-pandas (install it separately with `pip install pandas`). Missing values are
-`None`.
+`run_query_for_dataframe` returns the rows and column names, ready for a
+pandas or polars DataFrame (install either separately, e.g. `pip install pandas`
+or `pip install polars`). Values are strings, and missing values are `None`.
+
+With pandas:
 
 ```python
 import pandas as pd
@@ -74,6 +76,24 @@ df = pd.DataFrame(rows, columns=columns)
 #                                     item itemLabel                        coord
 # 0     http://www.wikidata.org/entity/Q84    London  Point(-0.1275 51.507222222)
 # 1  http://www.wikidata.org/entity/Q92561    London      Point(-81.2497 42.9837)
+```
+
+With polars, pass the column names as `schema` and say that the data is in rows:
+
+```python
+import polars as pl
+
+rows, columns = mkwikidata.run_query_for_dataframe(query, params=params)
+df = pl.DataFrame(rows, schema=columns, orient="row")
+# shape: (2, 3)
+# ┌─────────────────────────────────┬───────────┬─────────────────────────────┐
+# │ item                            ┆ itemLabel ┆ coord                       │
+# │ ---                             ┆ ---       ┆ ---                         │
+# │ str                             ┆ str       ┆ str                         │
+# ╞═════════════════════════════════╪═══════════╪═════════════════════════════╡
+# │ http://www.wikidata.org/entity… ┆ London    ┆ Point(-0.1275 51.507222222) │
+# │ http://www.wikidata.org/entity… ┆ London    ┆ Point(-81.2497 42.9837)     │
+# └─────────────────────────────────┴───────────┴─────────────────────────────┘
 ```
 
 ## Helpers for Wikidata values
