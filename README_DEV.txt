@@ -10,6 +10,11 @@ Also run the tests that query live Wikidata services:
 
 MKWIKIDATA_LIVE_TESTS=1 uv run python -W error -m unittest
 
+Lint and type check (CI runs both):
+
+uv run ruff check .
+uv run mypy
+
 Publish:
 
 1. Set __version__ in mkwikidata/__init__.py, commit and push.

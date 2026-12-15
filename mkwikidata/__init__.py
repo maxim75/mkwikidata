@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Mapping
+from importlib.metadata import version
 from string import Template
 from typing import Any
 
@@ -21,7 +22,7 @@ DEFAULT_SERVICE_URL = WIKIDATA_SERVICE_URL
 # https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy
 DEFAULT_USER_AGENT = (
     f"mkwikidata/{__version__} (https://github.com/maxim75/mkwikidata) "
-    f"requests/{requests.__version__}"
+    f"requests/{version('requests')}"
 )
 
 _NUMBER = r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?"
@@ -46,8 +47,8 @@ class QueryError(requests.HTTPError):
     """
 
 
-def literal(value: str, lang: str | None = None) -> str:
-    """Return ``value`` as a quoted, escaped SPARQL string literal.
+def literal(value: object, lang: str | None = None) -> str:
+    """Return ``value``, converted with ``str()``, as a quoted, escaped SPARQL string literal.
 
     Use it for query parameters that are strings: ``literal("London", "en")``
     gives ``"London"@en``. Raises ``ValueError`` if ``lang`` isn't a valid
@@ -138,7 +139,8 @@ def run_query(
     if not response.ok:
         raise _query_error(response)
     try:
-        return response.json()
+        result: dict[str, Any] = response.json()
+        return result
     except requests.JSONDecodeError:
         content_type = response.headers.get("Content-Type", "unknown content type")
         hint = " after a redirect; the service may require a login" if response.history else ""
