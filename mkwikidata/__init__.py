@@ -7,7 +7,7 @@ from typing import Any
 
 import requests
 
-__version__ = "0.15"
+__version__ = "0.16"
 
 DEFAULT_SERVICE_URL = "https://query.wikidata.org/sparql"
 
