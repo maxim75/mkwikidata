@@ -41,6 +41,9 @@ column names are in `result["head"]["vars"]` and rows are in
 
 `$name` placeholders are replaced with the values in `params` as raw text, so
 they can stand for any part of a query: an entity id, a number, a variable.
+When you pass `params`, write a literal `$` as `$$`. Without `params`, the query
+is sent unchanged, so `$` can be used freely, for example in SPARQL's `$var`
+variables. A placeholder with no value in `params` raises `KeyError`.
 
 String values need quotes, either in the query (`"$cityName"@en`) or by passing
 them through `mkwikidata.literal()`, which also escapes quotes and backslashes:
@@ -65,6 +68,7 @@ result = mkwikidata.run_query(query, params=params)
 `run_query_for_dataframe` returns the rows and column names, ready for a
 pandas or polars DataFrame (install either separately, e.g. `pip install pandas`
 or `pip install polars`). Values are strings, and missing values are `None`.
+An `ASK` query gives a single `boolean` column with one row.
 
 With pandas:
 
@@ -101,13 +105,21 @@ df = pl.DataFrame(rows, schema=columns, orient="row")
 ```python
 mkwikidata.get_id_from_url("http://www.wikidata.org/entity/Q84")      # 'Q84'
 mkwikidata.get_int_id_from_url("http://www.wikidata.org/entity/Q84")  # 84
+mkwikidata.get_id_from_url("http://www.wikidata.org/entity/L7-F4")    # 'L7-F4' (a lexeme form)
 
 # Coordinates come back as "POINT(longitude latitude)"; this returns (latitude, longitude)
 mkwikidata.get_coordinates_from_wd_point("POINT(-0.127500 51.507222)")
 # (51.507222, -0.1275)
+
+# Coordinates on another globe start with the globe's IRI, which is ignored
+mkwikidata.get_coordinates_from_wd_point(
+    "<http://www.wikidata.org/entity/Q405> Point(-75.04 -86.3)")  # on the Moon
+# (-86.3, -75.04)
 ```
 
 Each helper returns `None` if the value doesn't match the expected format.
+`get_int_id_from_url` also returns `None` for ids that aren't a single number,
+such as lexeme forms.
 
 ## Wikidata endpoints
 

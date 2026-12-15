@@ -32,6 +32,26 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
-      # Some tests query the live Wikidata SPARQL service.
       - name: Run tests
         run: uv run python -W error -m unittest -v
+
+  live:
+    name: Live services
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.15"
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      # Queries the live Wikidata SPARQL services, so an outage or rate limit
+      # there can fail this job without a problem in the code.
+      - name: Run tests against live services
+        run: uv run python -W error -m unittest -v
+        env:
+          MKWIKIDATA_LIVE_TESTS: "1"
