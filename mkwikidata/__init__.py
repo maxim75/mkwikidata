@@ -1,63 +1,106 @@
 """Utility functions for working with Wikidata"""
-import requests
+
 import re
+from collections.abc import Mapping
 from string import Template
+from typing import Any
 
-__version__ = '0.14'
+import requests
+
+__version__ = "0.15"
+
+DEFAULT_SERVICE_URL = "https://query.wikidata.org/sparql"
+
+# Wikimedia's User-Agent policy asks clients to identify themselves:
+# https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy
+DEFAULT_USER_AGENT = (
+    f"mkwikidata/{__version__} (https://github.com/maxim75/mkwikidata) "
+    f"requests/{requests.__version__}"
+)
+
+_POINT_RE = re.compile(r"Point\((-?[\d.]+) (-?[\d.]+)\)")
+_ENTITY_URL_RE = re.compile(r"https?://.*/entity/([A-Z]\d+)")
 
 
-def get_coordinates_from_wd_point(point_str):
-    regex = re.compile("Point\((-?[\d\.]+) (-?[\d\.]+)\)")
-    match = regex.match(point_str)
+def get_coordinates_from_wd_point(point_str: str) -> tuple[float, float] | None:
+    """Return (latitude, longitude) from a WKT string such as "Point(151.02 -34.01)"."""
+    match = _POINT_RE.match(point_str)
     if match is None:
         return None
-    return float(match.groups()[1]), float(match.groups()[0])
+    lng, lat = match.groups()
+    return float(lat), float(lng)
 
 
-def get_id_from_url(url):
-    regex = re.compile("https?:\/\/.*/entity\/([A-Z]\d+)")
-    match = regex.match(url)
+def get_id_from_url(url: str) -> str | None:
+    """Return the entity id (e.g. "Q44") from an entity URL."""
+    match = _ENTITY_URL_RE.match(url)
     if match is None:
         return None
-    return match.groups()[0]
+    return match.group(1)
 
 
-def get_int_id_from_url(url):
+def get_int_id_from_url(url: str) -> int | None:
+    """Return the numeric part of the entity id (e.g. 44 for Q44) from an entity URL."""
     result = get_id_from_url(url)
     if result is None:
         return None
-    value_str = re.sub(r"[A-Z]", "", result)
-    return int(value_str)
+    return int(result[1:])
 
 
-def run_query(query, params={}, service_url=None):
+def run_query(
+    query: str,
+    params: Mapping[str, Any] | None = None,
+    service_url: str | None = None,
+    *,
+    timeout: float = 60,
+    user_agent: str = DEFAULT_USER_AGENT,
+) -> dict[str, Any]:
+    """Run a SPARQL query and return the parsed JSON response.
 
-    if service_url is None:
-        service_url = 'https://query.wikidata.org/sparql'
+    ``$name`` placeholders in the query are substituted from ``params``.
+    Raises ``requests.HTTPError`` if the service returns an error status.
+    """
+    execute_query = Template(query).substitute(params or {})
+    response = requests.post(
+        service_url or DEFAULT_SERVICE_URL,
+        params={"format": "json"},
+        data={"query": execute_query},
+        headers={
+            "Accept": "application/sparql-results+json",
+            "User-Agent": user_agent,
+        },
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    return response.json()
 
-    query_template = Template(query)
-    execute_query = query_template.substitute(**params)
-    r = requests.post(service_url, params={'format': 'json', 'query': execute_query})
-    response_json = r.json()
-    return response_json
+
+def convert_response_for_data_frame(
+    query_result: Mapping[str, Any],
+) -> tuple[list[list[str | None]], list[str]]:
+    """Return (rows, columns) from a SPARQL JSON result, ready for pandas.DataFrame."""
+    columns: list[str] = query_result["head"]["vars"]
+    result = [
+        [row[column]["value"] if column in row else None for column in columns]
+        for row in query_result["results"]["bindings"]
+    ]
+    return result, columns
 
 
-def convert_response_for_data_frame(query_result):
-    columns = query_result["head"]["vars"]
-    result = []
-    for row in query_result["results"]["bindings"]:
-        column_values = []
-        for column in columns:
-            if column in row:
-                column_values.append(row[column]["value"])
-            else:
-                column_values.append(None)
-        result.append(column_values)
-
-    return (result, columns)
-
-""" Returns columns and values fot pandas DataFrame"""
-def run_query_for_dataframe(query, params={}, service_url=None):
-    query_result = run_query(query, params=params, service_url=service_url)
+def run_query_for_dataframe(
+    query: str,
+    params: Mapping[str, Any] | None = None,
+    service_url: str | None = None,
+    *,
+    timeout: float = 60,
+    user_agent: str = DEFAULT_USER_AGENT,
+) -> tuple[list[list[str | None]], list[str]]:
+    """Run a query and return (rows, columns) for pandas.DataFrame."""
+    query_result = run_query(
+        query,
+        params=params,
+        service_url=service_url,
+        timeout=timeout,
+        user_agent=user_agent,
+    )
     return convert_response_for_data_frame(query_result)
-    

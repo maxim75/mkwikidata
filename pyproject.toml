@@ -1,15 +1,31 @@
 [build-system]
-requires = ["flit_core >=2,<4"]
+requires = ["flit_core >=4,<5"]
 build-backend = "flit_core.buildapi"
 
-[tool.flit.metadata]
-module = "mkwikidata"
-author = "Maksym Kozlenko"
-author-email = "max@kozlenko.info"
-home-page = "https://github.com/maxim75/mkwikidata"
-description-file="README.rst"
-keywords = "sparql wikidata"
-classifiers = ["License :: OSI Approved :: MIT License"]
-requires = [
-    "requests >=2.25.1",
+[project]
+name = "mkwikidata"
+authors = [{ name = "Maksym Kozlenko", email = "max@kozlenko.info" }]
+readme = "README.rst"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+keywords = ["sparql", "wikidata"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Typing :: Typed",
 ]
+dependencies = [
+    "requests >=2.34",
+]
+dynamic = ["version", "description"]
+
+[project.urls]
+Homepage = "https://github.com/maxim75/mkwikidata"
+
+[dependency-groups]
+dev = ["flit >=4.2"]

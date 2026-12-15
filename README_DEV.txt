@@ -1,14 +1,12 @@
-Install:
+Install (creates .venv with the package in editable mode):
 
-python3 -m venv env
-source env/bin/activate
-pip3 install -r mkwikidata/requirements.txt
+uv sync
 
 Run unit tests:
 
-python -m unittest
+uv run python -m unittest
 
 Publish:
 
-flit build
-flit publish
+uv run flit build
+uv run flit publish

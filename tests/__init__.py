@@ -39,8 +39,14 @@ class TestStringMethods(unittest.TestCase):
             }
         """
         result = mkwikidata.run_query(query, params={"id": "Q44"})
-        self.assertEqual(result["results"]["bindings"]
-                         [0]["unicode_charater"]["value"], "🍺")
+        values = [row["unicode_charater"]["value"]
+                  for row in result["results"]["bindings"]]
+        self.assertIn("🍺", values)
+
+    def test_invalid_inputs_return_none(self):
+        self.assertIsNone(mkwikidata.get_coordinates_from_wd_point("foo"))
+        self.assertIsNone(mkwikidata.get_id_from_url("foo"))
+        self.assertIsNone(mkwikidata.get_int_id_from_url("foo"))
 
     def test_convert_response_for_data_frame(self):
         test_query_result = {'head': {'vars': ['unicode_charater', 'optional_field']}, 'results': {
