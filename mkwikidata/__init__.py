@@ -86,8 +86,7 @@ def run_query(
     execute_query = Template(query).substitute(params or {})
     response = requests.post(
         service_url or DEFAULT_SERVICE_URL,
-        params={"format": "json"},
-        data={"query": execute_query},
+        data={"query": execute_query, "format": "json"},
         headers={
             "Accept": "application/sparql-results+json",
             "User-Agent": user_agent,
