@@ -114,9 +114,8 @@ class TestLiteral(unittest.TestCase):
 
     def test_invalid_language_tag(self):
         for lang in ["en } DELETE { ?s ?p ?o } #", "en gb", "-en", "en-"]:
-            with self.subTest(lang=lang):
-                with self.assertRaises(ValueError):
-                    mkwikidata.literal("x", lang)
+            with self.subTest(lang=lang), self.assertRaises(ValueError):
+                mkwikidata.literal("x", lang)
 
 
 @mock.patch("mkwikidata.requests.post")
@@ -344,7 +343,7 @@ class TestSession(unittest.TestCase):
         self.assertEqual(self.user_agent_sent(), "other/2.0")
 
     def test_run_query_for_dataframe_uses_session(self):
-        rows, columns = mkwikidata.run_query_for_dataframe("SELECT * {}", session=self.session)
+        _rows, columns = mkwikidata.run_query_for_dataframe("SELECT * {}", session=self.session)
         self.assertEqual(columns, ["item", "label"])
         self.session_post.assert_called_once()
 
@@ -420,7 +419,9 @@ class TestLiveWikidata(unittest.TestCase):
                     mkwikidata.run_query("SELECT ?x WHERE { ?x rdfs:label London @en. }",
                                          service_url=service_url)
                 self.assertIn("Lexical error", str(ctx.exception))
-                self.assertEqual(ctx.exception.response.status_code, 400)
+                response = ctx.exception.response
+                assert response is not None
+                self.assertEqual(response.status_code, 400)
 
 
 if __name__ == "__main__":

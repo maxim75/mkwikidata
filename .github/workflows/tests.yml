@@ -35,6 +35,26 @@ jobs:
       - name: Run tests
         run: uv run python -W error -m unittest -v
 
+  lint:
+    name: Lint and type check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Ruff
+        run: uv run ruff check --output-format=github .
+
+      - name: Mypy
+        run: uv run mypy
+
   live:
     name: Live services
     runs-on: ubuntu-latest
