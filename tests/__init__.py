@@ -1,4 +1,7 @@
 import unittest
+
+import requests
+
 import mkwikidata
 
 
@@ -58,6 +61,35 @@ class TestStringMethods(unittest.TestCase):
         self.assertEqual(columns[0], "unicode_charater")
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0][0], "🍺")
+
+    def test_literal(self):
+        self.assertEqual(mkwikidata.literal("London"), '"London"')
+        self.assertEqual(mkwikidata.literal("London", "en"), '"London"@en')
+        self.assertEqual(mkwikidata.literal('a "b" \\ c\nd'),
+                         '"a \\"b\\" \\\\ c\\nd"')
+
+    def test_run_query_with_string_param(self):
+        # https://github.com/maxim75/mkwikidata/issues/1
+        query = """
+            SELECT ?item
+            WHERE
+            {
+                ?item rdfs:label $cityName.
+                ?item wdt:P31/wdt:P279* wd:Q7930989.
+            }
+        """
+        result = mkwikidata.run_query(
+            query, params={"cityName": mkwikidata.literal("London", "en")})
+        items = [row["item"]["value"] for row in result["results"]["bindings"]]
+        self.assertIn("http://www.wikidata.org/entity/Q84", items)
+
+    def test_invalid_query_raises_query_error_with_reason(self):
+        with self.assertRaises(mkwikidata.QueryError) as ctx:
+            mkwikidata.run_query("SELECT ?x WHERE { ?x rdfs:label London @en. }")
+        self.assertIsInstance(ctx.exception, requests.HTTPError)
+        self.assertIn("Lexical error", str(ctx.exception))
+        self.assertEqual(ctx.exception.response.status_code, 400)
+
 
 if __name__ == '__main__':
     unittest.main()
