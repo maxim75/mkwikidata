@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 import requests
 
@@ -89,6 +90,27 @@ class TestStringMethods(unittest.TestCase):
         self.assertIsInstance(ctx.exception, requests.HTTPError)
         self.assertIn("Lexical error", str(ctx.exception))
         self.assertEqual(ctx.exception.response.status_code, 400)
+
+    def test_get_coordinates_from_uppercase_wkt_point(self):
+        # QLever writes WKT points as POINT(...)
+        self.assertEqual(mkwikidata.get_coordinates_from_wd_point(
+            "POINT(19.960833 49.293889)"), (49.293889, 19.960833))
+
+    def test_non_json_response_raises_query_error(self):
+        login_page = requests.Response()
+        login_page.status_code = 200
+        login_page.headers["Content-Type"] = "text/html; charset=UTF-8"
+        login_page._content = b"<html>Log in</html>"
+        login_page.url = "https://example.org/Special:UserLogin"
+        login_page.history = [requests.Response()]
+
+        with mock.patch("mkwikidata.requests.post", return_value=login_page):
+            with self.assertRaises(mkwikidata.QueryError) as ctx:
+                mkwikidata.run_query("SELECT * WHERE { ?s ?p ?o }")
+        message = str(ctx.exception)
+        self.assertIn("text/html", message)
+        self.assertIn("Special:UserLogin", message)
+        self.assertIn("require a login", message)
 
 
 if __name__ == '__main__':
