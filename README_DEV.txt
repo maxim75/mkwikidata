@@ -12,5 +12,15 @@ MKWIKIDATA_LIVE_TESTS=1 uv run python -W error -m unittest
 
 Publish:
 
-uv run flit build
-uv run flit publish
+1. Set __version__ in mkwikidata/__init__.py, commit and push.
+2. Build the wheel and source archive into a clean dist/ folder:
+
+rm -rf dist
+uv build
+
+3. Upload them to PyPI. uv publish doesn't read ~/.pypirc, so pass a PyPI API
+   token in the UV_PUBLISH_TOKEN environment variable (or with --token):
+
+UV_PUBLISH_TOKEN=pypi-... uv publish
+
+4. Tag the release, e.g. git tag -a v0.18 -m "mkwikidata 0.18", and push the tag.

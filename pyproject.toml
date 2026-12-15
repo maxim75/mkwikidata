@@ -27,6 +27,3 @@ dynamic = ["version", "description"]
 
 [project.urls]
 Homepage = "https://github.com/maxim75/mkwikidata"
-
-[dependency-groups]
-dev = ["flit >=4.2"]
