@@ -26,10 +26,10 @@ WHERE
     wd:$id wdt:P487 ?character.
 }
 """
-result = mkwikidata.run_query(query, params={"id": "Q44"})  # Q44 is beer
+result = mkwikidata.run_query(query, params={"id": "Q8486"})  # Q8486 is coffee
 
 [row["character"]["value"] for row in result["results"]["bindings"]]
-# ['🍻', '🍺']
+# ['☕']
 ```
 
 `run_query` returns the service's response in the standard
@@ -74,8 +74,8 @@ import pandas as pd
 rows, columns = mkwikidata.run_query_for_dataframe(query, params=params)
 df = pd.DataFrame(rows, columns=columns)
 #                                     item itemLabel                        coord
-# 0     http://www.wikidata.org/entity/Q84    London  Point(-0.1275 51.507222222)
-# 1  http://www.wikidata.org/entity/Q92561    London      Point(-81.2497 42.9837)
+# 0     http://www.wikidata.org/entity/Q84    London   POINT(-0.127500 51.507222)
+# 1  http://www.wikidata.org/entity/Q92561    London  POINT(-81.249700 42.983700)
 ```
 
 With polars, pass the column names as `schema` and say that the data is in rows:
@@ -91,8 +91,8 @@ df = pl.DataFrame(rows, schema=columns, orient="row")
 # │ ---                             ┆ ---       ┆ ---                         │
 # │ str                             ┆ str       ┆ str                         │
 # ╞═════════════════════════════════╪═══════════╪═════════════════════════════╡
-# │ http://www.wikidata.org/entity… ┆ London    ┆ Point(-0.1275 51.507222222) │
-# │ http://www.wikidata.org/entity… ┆ London    ┆ Point(-81.2497 42.9837)     │
+# │ http://www.wikidata.org/entity… ┆ London    ┆ POINT(-0.127500 51.507222)  │
+# │ http://www.wikidata.org/entity… ┆ London    ┆ POINT(-81.249700 42.983700) │
 # └─────────────────────────────────┴───────────┴─────────────────────────────┘
 ```
 
@@ -102,12 +102,48 @@ df = pl.DataFrame(rows, schema=columns, orient="row")
 mkwikidata.get_id_from_url("http://www.wikidata.org/entity/Q84")      # 'Q84'
 mkwikidata.get_int_id_from_url("http://www.wikidata.org/entity/Q84")  # 84
 
-# Coordinates come back as "Point(longitude latitude)"; this returns (latitude, longitude)
-mkwikidata.get_coordinates_from_wd_point("Point(-0.1275 51.507222222)")
-# (51.507222222, -0.1275)
+# Coordinates come back as "POINT(longitude latitude)"; this returns (latitude, longitude)
+mkwikidata.get_coordinates_from_wd_point("POINT(-0.127500 51.507222)")
+# (51.507222, -0.1275)
 ```
 
 Each helper returns `None` if the value doesn't match the expected format.
+
+## Wikidata endpoints
+
+Wikidata is
+[moving its query service to a new backend](https://www.wikidata.org/wiki/Wikidata:SPARQL_query_service/WDQS_backend_update/Migrate),
+and `run_query` uses the new main endpoint by default. Scholarly articles are
+in a separate endpoint:
+
+| Data | New endpoint (default) | Old endpoint (until June 2027) |
+| --- | --- | --- |
+| Main | `mkwikidata.WIKIDATA_SERVICE_URL`<br>`https://query-next.wikidata.org/sparql` | `https://query.wikidata.org/sparql` |
+| Scholarly articles | `mkwikidata.WIKIDATA_SCHOLARLY_SERVICE_URL`<br>`https://query-scholarly-next.wikidata.org/sparql` | `https://query-scholarly.wikidata.org/sparql` |
+
+```python
+query = """
+SELECT ?article
+WHERE
+{
+    ?article wdt:P356 "10.1038/NATURE14539".  # DOI
+}
+"""
+result = mkwikidata.run_query(
+    query, service_url=mkwikidata.WIKIDATA_SCHOLARLY_SERVICE_URL)
+result["results"]["bindings"][0]["article"]["value"]
+# 'http://www.wikidata.org/entity/Q28018765'
+```
+
+The new endpoints follow standard SPARQL 1.1, so queries that use features of
+the old backend, such as `wikibase:mwapi`, query hints or `wikibase:around`,
+need rewriting; the migration page lists them. Until a query is rewritten, or
+if the new endpoint gives a different result, pass an old endpoint as
+`service_url`.
+
+One known difference (December 2026): the new endpoints return characters
+outside Unicode's Basic Multilingual Plane, such as most emoji, as `��`. The old
+endpoints return them correctly.
 
 ## Other SPARQL services
 

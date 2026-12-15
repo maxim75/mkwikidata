@@ -9,7 +9,13 @@ import requests
 
 __version__ = "0.16"
 
-DEFAULT_SERVICE_URL = "https://query.wikidata.org/sparql"
+# Wikidata Query Service v2 (QLever backend). Wikidata is moving to these
+# endpoints; the v1 endpoints (https://query.wikidata.org/sparql and
+# https://query-scholarly.wikidata.org/sparql) stay available until June 2027:
+# https://www.wikidata.org/wiki/Wikidata:SPARQL_query_service/WDQS_backend_update/Migrate
+WIKIDATA_SERVICE_URL = "https://query-next.wikidata.org/sparql"
+WIKIDATA_SCHOLARLY_SERVICE_URL = "https://query-scholarly-next.wikidata.org/sparql"
+DEFAULT_SERVICE_URL = WIKIDATA_SERVICE_URL
 
 # Wikimedia's User-Agent policy asks clients to identify themselves:
 # https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy
@@ -115,7 +121,14 @@ def run_query(
 def _query_error(response: requests.Response) -> QueryError:
     reason = response.text.strip()
     match = _SERVER_EXCEPTION_RE.findall(reason)
-    if match:
+    try:
+        # QLever (Wikidata Query Service v2) returns a JSON error object.
+        error = response.json()
+    except requests.JSONDecodeError:
+        error = None
+    if isinstance(error, dict) and isinstance(error.get("message"), str):
+        reason = error["message"]
+    elif match:
         # Wikidata returns a Java stack trace; the innermost exception message
         # (e.g. "Lexical error at line 5, column 26") is the useful part.
         reason = match[-1]
