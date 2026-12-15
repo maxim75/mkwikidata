@@ -24,8 +24,15 @@ DEFAULT_USER_AGENT = (
     f"requests/{requests.__version__}"
 )
 
-_POINT_RE = re.compile(r"Point\((-?[\d.]+) (-?[\d.]+)\)", re.IGNORECASE)
-_ENTITY_URL_RE = re.compile(r"https?://.*/entity/([A-Z]\d+)")
+_NUMBER = r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?"
+# A WKT point, optionally prefixed by the IRI of a globe other than Earth,
+# e.g. "<http://www.wikidata.org/entity/Q405> Point(-75.04 -86.3)" on the Moon.
+_POINT_RE = re.compile(
+    rf"(?:<[^<>\s]+>\s+)?Point\(\s*({_NUMBER})\s+({_NUMBER})\s*\)", re.IGNORECASE
+)
+# An entity id, optionally with a lexeme form or sense suffix: Q44, P31, L7-F4.
+_ENTITY_URL_RE = re.compile(r"https?://\S*/entity/([A-Z]\d+(?:-[A-Z]\d+)?)")
+_LANGUAGE_TAG_RE = re.compile(r"[a-zA-Z]+(?:-[a-zA-Z0-9]+)*")
 _SERVER_EXCEPTION_RE = re.compile(r"^[\w.$]+(?:Exception|Error): (.+)$", re.MULTILINE)
 _LITERAL_ESCAPES = str.maketrans(
     {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t"}
@@ -43,10 +50,13 @@ def literal(value: str, lang: str | None = None) -> str:
     """Return ``value`` as a quoted, escaped SPARQL string literal.
 
     Use it for query parameters that are strings: ``literal("London", "en")``
-    gives ``"London"@en``.
+    gives ``"London"@en``. Raises ``ValueError`` if ``lang`` isn't a valid
+    language tag.
     """
     result = '"' + str(value).translate(_LITERAL_ESCAPES) + '"'
     if lang:
+        if not _LANGUAGE_TAG_RE.fullmatch(lang):
+            raise ValueError(f"Invalid language tag: {lang!r}")
         result += "@" + lang
     return result
 
@@ -55,8 +65,12 @@ def get_coordinates_from_wd_point(point_str: str) -> tuple[float, float] | None:
     """Return (latitude, longitude) from a WKT string such as "Point(151.02 -34.01)".
 
     The "Point" keyword is matched in any case, so "POINT(151.02 -34.01)" works too.
+    For coordinates on another globe, such as
+    "<http://www.wikidata.org/entity/Q405> Point(-75.04 -86.3)" on the Moon, the
+    globe is ignored and the coordinates on that globe are returned.
+    Returns ``None`` if the string isn't a WKT point.
     """
-    match = _POINT_RE.match(point_str)
+    match = _POINT_RE.fullmatch(point_str.strip())
     if match is None:
         return None
     lng, lat = match.groups()
@@ -64,17 +78,21 @@ def get_coordinates_from_wd_point(point_str: str) -> tuple[float, float] | None:
 
 
 def get_id_from_url(url: str) -> str | None:
-    """Return the entity id (e.g. "Q44") from an entity URL."""
-    match = _ENTITY_URL_RE.match(url)
+    """Return the entity id (e.g. "Q44" or "L7-F4") from an entity URL."""
+    match = _ENTITY_URL_RE.fullmatch(url)
     if match is None:
         return None
     return match.group(1)
 
 
 def get_int_id_from_url(url: str) -> int | None:
-    """Return the numeric part of the entity id (e.g. 44 for Q44) from an entity URL."""
+    """Return the numeric part of the entity id (e.g. 44 for Q44) from an entity URL.
+
+    Returns ``None`` for ids that aren't a single number, such as the lexeme
+    form "L7-F4".
+    """
     result = get_id_from_url(url)
-    if result is None:
+    if result is None or "-" in result:
         return None
     return int(result[1:])
 
@@ -89,13 +107,17 @@ def run_query(
 ) -> dict[str, Any]:
     """Run a SPARQL query and return the parsed JSON response.
 
-    ``$name`` placeholders in the query are replaced with the values in
-    ``params`` as raw text, so string values need quotes in the query
+    If ``params`` is given, ``$name`` placeholders in the query are replaced
+    with its values as raw text, so string values need quotes in the query
     (``"$name"@en``) or :func:`literal` (``params={"name": literal("London", "en")}``).
+    A literal ``$`` must then be written as ``$$``. Without ``params`` the query
+    is sent unchanged.
+
     Raises :class:`QueryError` (a ``requests.HTTPError``) if the service rejects
-    the query or doesn't return JSON (for example, a login page).
+    the query or doesn't return JSON (for example, a login page), and
+    ``KeyError`` if a placeholder has no value in ``params``.
     """
-    execute_query = Template(query).substitute(params or {})
+    execute_query = query if params is None else _substitute(query, params)
     response = requests.post(
         service_url or DEFAULT_SERVICE_URL,
         data={"query": execute_query, "format": "json"},
@@ -115,6 +137,16 @@ def run_query(
         raise QueryError(
             f"Expected JSON results but got {content_type} from {response.url}{hint}",
             response=response,
+        ) from None
+
+
+def _substitute(query: str, params: Mapping[str, Any]) -> str:
+    try:
+        return Template(query).substitute(params)
+    except KeyError as error:
+        raise KeyError(
+            f"Query placeholder ${error.args[0]} has no value in params"
+            " (write a literal $ as $$)"
         ) from None
 
 
@@ -142,8 +174,14 @@ def _query_error(response: requests.Response) -> QueryError:
 
 def convert_response_for_data_frame(
     query_result: Mapping[str, Any],
-) -> tuple[list[list[str | None]], list[str]]:
-    """Return (rows, columns) from a SPARQL JSON result, ready for pandas.DataFrame."""
+) -> tuple[list[list[Any]], list[str]]:
+    """Return (rows, columns) from a SPARQL JSON result, ready for a DataFrame.
+
+    SELECT results give one row per result with string values, and ``None`` for
+    missing values. ASK results give a single "boolean" column with one row.
+    """
+    if "boolean" in query_result:
+        return [[query_result["boolean"]]], ["boolean"]
     columns: list[str] = query_result["head"]["vars"]
     result = [
         [row[column]["value"] if column in row else None for column in columns]
@@ -159,8 +197,8 @@ def run_query_for_dataframe(
     *,
     timeout: float = 60,
     user_agent: str = DEFAULT_USER_AGENT,
-) -> tuple[list[list[str | None]], list[str]]:
-    """Run a query and return (rows, columns) for pandas.DataFrame."""
+) -> tuple[list[list[Any]], list[str]]:
+    """Run a query and return (rows, columns) for a pandas or polars DataFrame."""
     query_result = run_query(
         query,
         params=params,
